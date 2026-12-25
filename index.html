@@ -233,6 +233,7 @@ details.imp pre{background:var(--card);border-radius:12px;padding:10px;font-size
 .mbox .mochi{width:110px;margin:0 auto}
 .mbox h3{font-size:24px;margin:6px 0}
 .mbox .cta{justify-content:center;margin-top:16px}
+#ytdock{position:fixed;left:12px;bottom:12px;z-index:25;width:200px;height:200px;border-radius:16px;overflow:hidden;box-shadow:0 8px 24px #0004;background:#000}#ytdock iframe{width:200px;height:200px;border:0;display:block}#ytdock .ytx{position:absolute;top:4px;right:4px;width:28px;height:28px;border-radius:50%;border:0;background:#000a;color:#fff;font-size:14px;cursor:pointer}body.yt-on{padding-bottom:224px}@media(max-width:760px){#ytdock{bottom:calc(84px + env(safe-area-inset-bottom));left:8px}body.yt-on{padding-bottom:300px}}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:70;display:grid;gap:8px;pointer-events:none}
 #toast div{background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:14px;font-weight:800;animation:pop .25s;box-shadow:0 6px 20px rgba(0,0,0,.2)}
 @media(max-width:760px){#toast{bottom:96px}}
@@ -1639,7 +1640,20 @@ const IDB={d:null,open(){if(this.d)return this.d;this.d=new Promise((ok,no)=>{tr
  async tx(mode,fn){const d=await this.open();return new Promise((ok,no)=>{const s=d.transaction('songs',mode).objectStore('songs');const r=fn(s);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})},
  all(){return this.tx('readonly',s=>s.getAll())},put(x){return this.tx('readwrite',s=>s.put(x))},del(id){return this.tx('readwrite',s=>s.delete(id))},get(id){return this.tx('readonly',s=>s.get(id))}};
 IDB.all().then(a=>{MP.songs=a.map(x=>({id:x.id,name:x.name}))}).catch(()=>{});
-const mList=()=>[...TRACKS.map((t,i)=>({gen:i,name:t.name,by:'Mochi tự sáng tác · '+t.bpm+' BPM'})),...MP.songs.map(s=>({id:s.id,name:s.name,by:'Nhạc bạn thêm'}))];
+// Bài hát thật phát qua trình phát YouTube (video do nghệ sĩ/hãng đăng). Chỉ chạy ở bản web thường, trang claude.ai chặn khung nhúng.
+const YTS=[{yt:'5PvzGDU8WjM',name:'Không Thể Say (Live)',by:'HIEUTHUHAI · YouTube'},{yt:'_8vekzCF04Q',name:'Mưa Tháng Sáu',by:'Văn Mai Hương ft. Grey D, Trung Quân · YouTube'},{yt:'2Ga9gSfdrp8',name:'Người Ấy',by:'Trịnh Thăng Bình · YouTube'},{yt:'6vjgXxFHfxs',name:'Tội Cho Cô Gái Đó',by:'Khắc Việt ft. Yến Nhi · YouTube'}];
+const CAN_YT=!window.claude&&location.protocol==='https:';
+const mList=()=>[...TRACKS.map((t,i)=>({gen:i,name:t.name,by:'Mochi tự sáng tác · '+t.bpm+' BPM'})),...MP.songs.map(s=>({id:s.id,name:s.name,by:'Nhạc bạn thêm'})),...(CAN_YT?YTS:[])];
+let ytP=null,ytApi=null;
+function ytLoad(){if(ytApi)return ytApi;ytApi=new Promise(ok=>{if(window.YT&&YT.Player)return ok(true);const prev=window.onYouTubeIframeAPIReady;window.onYouTubeIframeAPIReady=()=>{prev&&prev();ok(true)};const sc=document.createElement('script');sc.src='https://www.youtube.com/iframe_api';sc.onerror=()=>ok(false);document.head.appendChild(sc);setTimeout(()=>ok(!!(window.YT&&YT.Player)),8000)});return ytApi}
+function ytDock(){let d=document.getElementById('ytdock');if(!d){d=document.createElement('div');d.id='ytdock';d.innerHTML='<div id="ytframe"></div><button type="button" class="ytx" data-a="mp-toggle" aria-label="Tắt nhạc">✕</button>';document.body.appendChild(d)}document.body.classList.add('yt-on');return d}
+function ytStop(){if(ytP){try{ytP.stopVideo()}catch(e){}}const d=document.getElementById('ytdock');if(d)d.remove();ytP=null;document.body.classList.remove('yt-on')}
+async function ytPlay(it){ytDock();const ok=await ytLoad();if(!MP.on)return;
+  if(!ok){document.getElementById('ytframe').outerHTML=`<iframe id="ytframe" src="https://www.youtube.com/embed/${encodeURIComponent(it.yt)}?autoplay=1&playsinline=1&rel=0" allow="autoplay; encrypted-media" allowfullscreen title="${esc(it.name)}"></iframe>`;return}
+  ytP=new YT.Player('ytframe',{width:200,height:200,videoId:it.yt,playerVars:{autoplay:1,playsinline:1,rel:0},events:{
+    onReady:e=>{try{e.target.setVolume(Math.round(MP.vol*100));e.target.playVideo()}catch(x){}},
+    onStateChange:e=>{if(e.data===0){if(MP.auto)mNext();else{try{e.target.seekTo(0);e.target.playVideo()}catch(x){}}}},
+    onError:()=>{toast('Bài này YouTube không cho phát ở đây, Mochi chuyển bài nha');setTimeout(()=>{if(MP.on)mNext()},1200)}}})}
 const mtof=m=>440*Math.pow(2,(m-69)/12);
 function tone(f,t,d,type,vol,cut,det,att){const o=ac.createOscillator(),g=ac.createGain(),fl=ac.createBiquadFilter();o.type=type;o.frequency.value=f;if(det)o.detune.value=det;fl.type='lowpass';fl.frequency.value=cut||8000;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+(att||.01));g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(fl).connect(g).connect(MP.master);o.start(t);o.stop(t+d+.05)}
 function noiseHit(t,d,vol,type,freq){const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();s.buffer=MP.noise;f.type=type;f.frequency.value=freq;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.0001,t+d);s.connect(f).connect(g).connect(MP.master);s.start(t,Math.random()*.5);s.stop(t+d+.02)}
@@ -1679,7 +1693,7 @@ function playStep(tr,s,t){
   if(part>=2){const m=tr.mel[bar*16+st];if(m){let len=1;while(len<4&&!tr.mel[bar*16+st+len]&&st+len<16)len++;tone(mtof(m),t,SX*len*.95,tr.lead,tr.lead==='sawtooth'?.05:.1,tr.lead==='sawtooth'?2500:5000)}}
 }
 function genTick(){const tr=TRACKS[MP.cur];if(!tr||!MP.on)return;const SX=60/tr.bpm/4;while(MP.next<ac.currentTime+.15){playStep(tr,MP.step,MP.next);MP.next+=SX;MP.step++}if(MP.auto&&ac.currentTime-MP.started>150)mNext()}
-function mStopAll(){clearInterval(MP.timer);MP.timer=null;if(MP.master){const g=MP.master;try{g.gain.setTargetAtTime(.0001,ac.currentTime,.05)}catch(e){}setTimeout(()=>g.disconnect(),400);MP.master=null}if(MP.audio){MP.audio.pause()}if(MP.url){URL.revokeObjectURL(MP.url);MP.url=null}}
+function mStopAll(){clearInterval(MP.timer);MP.timer=null;if(MP.master){const g=MP.master;try{g.gain.setTargetAtTime(.0001,ac.currentTime,.05)}catch(e){}setTimeout(()=>g.disconnect(),400);MP.master=null}if(MP.audio){MP.audio.pause()}if(MP.url){URL.revokeObjectURL(MP.url);MP.url=null}ytStop()}
 async function mPlay(i){
   const list=mList();if(!list.length)return;i=((i%list.length)+list.length)%list.length;MP.i=i;LS.set('mIdx',i);mStopAll();MP.on=true;LS.set('music',true);
   const it=list[i];
@@ -1688,6 +1702,7 @@ async function mPlay(i){
       if(!MP.noise){const b=ac.createBuffer(1,ac.sampleRate,ac.sampleRate),d=b.getChannelData(0);for(let k=0;k<d.length;k++)d[k]=Math.random()*2-1;MP.noise=b}
       MP.master=ac.createGain();MP.master.gain.value=MP.vol*.42*TRACKS[it.gen].gain;MP.master.connect(ac.destination);
       MP.cur=it.gen;MP.step=0;MP.next=ac.currentTime+.06;MP.started=ac.currentTime;MP.timer=setInterval(genTick,25)}
+    else if(it.yt){MP.cur=null;ytPlay(it)}
     else{const rec=await IDB.get(it.id);if(!rec){toast('Không tìm thấy file nhạc');return}
       if(!MP.audio){MP.audio=new Audio();MP.audio.addEventListener('ended',()=>{if(MP.auto)mNext();else{MP.audio.currentTime=0;MP.audio.play().catch(()=>{})}})}
       MP.url=URL.createObjectURL(rec.blob);MP.audio.src=MP.url;MP.audio.volume=MP.vol;MP.cur=null;await MP.audio.play()}
@@ -1696,7 +1711,7 @@ async function mPlay(i){
 }
 function mPause(){mStopAll();MP.on=false;LS.set('music',false);renderTop();refreshPlayer()}
 function mNext(){mPlay(MP.i+1)}
-function mVol(v){MP.vol=v;LS.set('mVol',v);if(MP.master&&MP.cur!=null)MP.master.gain.value=v*.42*TRACKS[MP.cur].gain;if(MP.audio)MP.audio.volume=v}
+function mVol(v){MP.vol=v;LS.set('mVol',v);if(ytP&&ytP.setVolume)try{ytP.setVolume(Math.round(v*100))}catch(e){}if(MP.master&&MP.cur!=null)MP.master.gain.value=v*.42*TRACKS[MP.cur].gain;if(MP.audio)MP.audio.volume=v}
 function playerHTML(){
   const list=mList(),cur=list[MP.i]||list[0];
   return `<div id="player"><h3>${ic('music')} Nhạc của Mochi</h3>
