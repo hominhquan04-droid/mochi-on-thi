@@ -461,7 +461,7 @@ async function connect(){
   try{
     const d=await window.claude.use('db');const u=await window.claude.use('user');
     uid=u?await u.id():null;
-    if(u){try{TEACHER=!!(await u.isOwner())}catch(e){TEACHER=false}}
+    if(u){try{TEACHER=!!(await u.isOwner())}catch(e){TEACHER=false}if(!TEACHER){try{TEACHER=!!(u.canEdit&&await u.canEdit())}catch(e){}}}// chủ app hoặc người được mời quyền Editor = quản trị
     document.body.classList.toggle('teach',TEACHER);
     if(!d||!uid){clearTimeout(tm);setSync('local');return}
     const col=p=>d.collection(p).get();
